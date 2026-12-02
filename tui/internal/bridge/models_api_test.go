@@ -376,3 +376,25 @@ func TestQwenModelCatalog(t *testing.T) {
 		t.Fatalf("unexpected benchmark provider: %s", got)
 	}
 }
+
+func TestSubQModelDiscovery(t *testing.T) {
+	delete(modelCache, "SUBQ_API_KEY")
+	t.Cleanup(func() { delete(modelCache, "SUBQ_API_KEY") })
+	original := http.DefaultTransport
+	t.Cleanup(func() { http.DefaultTransport = original })
+	http.DefaultTransport = modelRoundTripFunc(func(r *http.Request) (*http.Response, error) {
+		if r.Method != http.MethodGet || r.URL.String() != "https://api.subq.ai/v1/models" ||
+			r.Header.Get("Authorization") != "Bearer test-key" {
+			t.Errorf("unexpected SubQ catalog request: %s %s", r.Method, r.URL)
+		}
+		body := `{"data":[{"id":"subq-savant-1.4"},{"id":"subq-savant-latest"},{"id":"subq-snap-1.2"}]}`
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body))}, nil
+	})
+	models, err := FetchModels("SUBQ_API_KEY", "test-key")
+	if err != nil || len(models) != 1 || models[0].ID != "subq-savant-1.4" {
+		t.Fatalf("unexpected SubQ catalog: %#v, %v", models, err)
+	}
+	if got := ConvertProviderNameToEnvKey("SubQ"); got != "subq" {
+		t.Fatalf("unexpected provider: %s", got)
+	}
+}
