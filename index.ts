@@ -126,7 +126,7 @@ async function runBenchmark() {
         const provider = await getLLMProvider(debugProvider, modelId);
         selectedProviderModels.push({
           provider,
-          name: debugProvider.toLowerCase() === "zai-coding"
+          name: ["zai-coding", "subq"].includes(debugProvider.toLowerCase())
             ? provider.name
             : debugProvider.charAt(0).toUpperCase() + debugProvider.slice(1),
           modelId,

@@ -9,6 +9,8 @@ export interface LLMProvider {
    * Name of the LLM provider
    */
   name: string;
+  /** Effective temperature for providers that do not allow sampling overrides. */
+  readonly fixedTemperature?: number;
 
   /**
    * Generate code from a prompt
@@ -121,6 +123,9 @@ export async function getLLMProvider(
     case "qwen":
       const { QwenProvider } = await import("./qwen");
       return new QwenProvider(actualModel);
+    case "subq":
+      const { SubQProvider } = await import("./subq");
+      return new SubQProvider(actualModel);
     case "reflection":
       const { ReflectionProvider } = await import("./reflection");
       return new ReflectionProvider(actualModel);
@@ -129,7 +134,7 @@ export async function getLLMProvider(
   // Provider not found
   throw new Error(
     `Unknown LLM provider: ${actualProvider}. ` +
-    `Native providers: openai, anthropic, google, openrouter, fireworks, ollama, zai, zai-coding, moonshot, xai, meta, minimax, cursor, reflection, tinker, qwen.`
+    `Native providers: openai, anthropic, google, openrouter, fireworks, ollama, zai, zai-coding, moonshot, xai, meta, minimax, cursor, reflection, tinker, qwen, subq.`
   );
 }
 
@@ -156,6 +161,7 @@ export async function getAllLLMProviders(): Promise<ProviderWithModel[]> {
     { name: "meta", displayName: "Meta" },
     { name: "minimax", displayName: "MiniMax" },
     { name: "cursor", displayName: "Cursor" },
+    { name: "subq", displayName: "SubQ" },
     { name: "reflection", displayName: "Reflection" },
     { name: "tinker", displayName: "Thinking Machines Tinker" },
     { name: "qwen", displayName: "Qwen" },

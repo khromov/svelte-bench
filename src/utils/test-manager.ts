@@ -207,7 +207,7 @@ export async function runHumanEvalTest(
         await cleanTmpDir(actualProviderName);
 
         // Determine temperature: 0 for first sample, undefined for others
-        const temperature = i === 0 ? 0 : undefined;
+        const temperature = llmProvider.fixedTemperature ?? (i === 0 ? 0 : undefined);
 
         log(`🔄 Running sample ${i + 1}/${numSamples} for ${test.name} with ${actualProviderName}...`);
 

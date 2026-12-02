@@ -226,7 +226,7 @@ async function runTestSamplesInParallelWithCheckpointing(
   let completedSampleCount = numSamples - sampleIndices.length;
 
   for (const i of sampleIndices) {
-    const temperature = i === 0 ? 0 : undefined;
+    const temperature = llmProvider.fixedTemperature ?? (i === 0 ? 0 : undefined);
     const sampleIndex = i;
     
     const samplePromise = runSingleTestSample(test, llmProvider, sampleIndex, temperature, contextContent, executionOptions)

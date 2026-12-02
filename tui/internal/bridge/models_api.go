@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -31,6 +32,8 @@ var modelCache = make(map[string][]Model)
 var cacheExpiry = make(map[string]time.Time)
 
 const cacheDuration = 5 * time.Minute
+
+var versionedSavantID = regexp.MustCompile(`^subq-savant-[0-9]+(\.[0-9]+)+$`)
 
 // FetchModels fetches available models for a provider
 func FetchModels(providerKey, apiKey string) ([]Model, error) {
@@ -75,6 +78,14 @@ func FetchModels(providerKey, apiKey string) ([]Model, error) {
 		models, err = fetchOpenAICompatibleModels("https://api.minimax.io/v1/models", apiKey)
 	case "META_API_KEY":
 		models, err = fetchOpenAICompatibleModels("https://api.meta.ai/v1/models", apiKey)
+	case "SUBQ_API_KEY":
+		models, err = fetchOpenAICompatibleModels("https://api.subq.ai/v1/models", apiKey)
+		if err == nil {
+			models = slices.DeleteFunc(models, func(m Model) bool { return !versionedSavantID.MatchString(m.ID) })
+			if len(models) == 0 {
+				err = fmt.Errorf("no versioned SubQ Savant models are available to this key")
+			}
+		}
 	case "REFLECTION_API_KEY":
 		models, err = fetchOpenAICompatibleModels("https://api.reflection.ai/openai/v1/models", apiKey)
 	case "QWEN_API_KEY":

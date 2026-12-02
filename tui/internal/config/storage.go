@@ -64,6 +64,7 @@ func AllProviders() []Provider {
 		{Name: "Meta", EnvKey: "META_API_KEY"},
 		{Name: "MiniMax", EnvKey: "MINIMAX_API_KEY"},
 		{Name: "Cursor", EnvKey: "CURSOR_API_KEY"},
+		{Name: "SubQ", EnvKey: "SUBQ_API_KEY"},
 		{Name: "Reflection", EnvKey: "REFLECTION_API_KEY"},
 		{Name: "Qwen", EnvKey: "QWEN_API_KEY"},
 		{Name: "Thinking Machines Tinker", EnvKey: "TM_TINKER_API_KEY"},

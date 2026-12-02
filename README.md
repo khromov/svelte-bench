@@ -24,6 +24,7 @@ SvelteBench supports multiple LLM providers:
 - **Meta**
 - **Cursor**
 - **MiniMax** - MiniMax's OpenAI-compatible API
+- **SubQ** - Savant Preview through the SubQ Chat Completions API
 - **Reflection** - Beam models through Reflection's OpenAI-compatible API
 - **Thinking Machines Tinker** - OpenAI-compatible Chat Completions; live model discovery
 
@@ -125,6 +126,9 @@ CURSOR_API_KEY=your_cursor_api_key_here
 # MiniMax (optional)
 MINIMAX_API_KEY=your_minimax_api_key_here
 
+# SubQ (optional)
+SUBQ_API_KEY=your_subq_api_key_here
+
 # Reflection (optional)
 REFLECTION_API_KEY=your_reflection_api_key_here
 
@@ -161,6 +165,10 @@ Discovery reads Tinker's documented [model and serverless JSON catalogs](https:/
 Release dates are shown only when explicit `release_date` metadata is supplied; the current catalogs provide none.
 Generation returns the answer content with reasoning separated, uses an 8192-token output budget,
 and leaves reasoning effort at the API default. Account billing must be enabled for inference.
+
+SubQ Savant uses the [SubQ Chat Completions endpoint](https://docs.subq.ai/endpoints/chat-completions-api/) with `SUBQ_API_KEY`.
+Select SubQ in the TUI, or use `DEBUG_MODE=true DEBUG_PROVIDER=subq DEBUG_MODEL=subq-savant-1.4 pnpm run-tests`.
+Savant fixes temperature at 1, including the first sample, and the provider gives reasoning and answer text a shared 16,384-token cap.
 
 ## Running the Benchmark
 

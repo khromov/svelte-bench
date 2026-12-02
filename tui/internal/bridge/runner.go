@@ -345,6 +345,7 @@ func ConvertProviderNameToEnvKey(providerName string) string {
 		"Meta":                     "meta",
 		"MiniMax":                  "minimax",
 		"Cursor":                   "cursor",
+		"SubQ":                     "subq",
 		"Reflection":               "reflection",
 		"Qwen":                     "qwen",
 		"Thinking Machines Tinker": "tinker",
