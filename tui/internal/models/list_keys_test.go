@@ -3,6 +3,7 @@ package models
 import (
 	"fmt"
 	"regexp"
+	"strings"
 	"testing"
 
 	"svelte-bench/tui/internal/bridge"
@@ -27,7 +28,7 @@ func TestProviderNumberShortcutUsesScrolledRowsAfterResize(t *testing.T) {
 	model.selectedProvider = 12
 	model.scrollOffset = 3
 
-	resized, _ := model.Update(tea.WindowSizeMsg{Width: 80, Height: 13})
+	resized, _ := model.Update(tea.WindowSizeMsg{Width: 80, Height: 11})
 	model = resized.(ProviderModelSelectModel)
 	provider := model.providers[8]
 	requireKeycap(t, model, "1", provider.Name)
@@ -49,6 +50,7 @@ func TestModelNumberShortcutsMarkVisibleRowsAndAllowTypingDigits(t *testing.T) {
 		model.models = append(model.models, bridge.Model{ID: fmt.Sprintf("catalog/model-%02d", i)})
 	}
 	model.filteredModels = model.models
+	model.height = 19
 	model.selectedModel = 11
 	model.modelScrollOffset = 2
 	requireKeycap(t, model, "0", "catalog/model-11")
@@ -79,6 +81,84 @@ func TestModelNumberShortcutsMarkVisibleRowsAndAllowTypingDigits(t *testing.T) {
 	model = updated.(ProviderModelSelectModel)
 	if !model.selectedModels[id] || model.modelInput.Value() != "4" {
 		t.Fatal("1 should mark the first filtered row after restoring shortcuts")
+	}
+}
+
+func TestPickerHeightFollowsTerminalAcrossScreens(t *testing.T) {
+	state := &SharedState{Config: &config.Config{APIKeys: map[string]string{}}}
+	picker := NewProviderModelSelectModel(state)
+
+	updated, _ := picker.Update(tea.WindowSizeMsg{Width: 100, Height: 11})
+	picker = updated.(ProviderModelSelectModel)
+	if _, end := picker.providerWindow(); end != 5 {
+		t.Fatalf("short terminal shows %d providers, want 5", end)
+	}
+	updated, _ = picker.Update(tea.WindowSizeMsg{Width: 100, Height: 36})
+	picker = updated.(ProviderModelSelectModel)
+	if _, end := picker.providerWindow(); end != len(picker.providers) || end <= 10 {
+		t.Fatalf("tall terminal shows %d of %d providers", end, len(picker.providers))
+	}
+
+	updated, _ = picker.Update(providerValidationMsg{})
+	picker = updated.(ProviderModelSelectModel)
+	updated, _ = picker.Update(tea.KeyPressMsg{Code: 'o'})
+	picker = updated.(ProviderModelSelectModel)
+	updated, _ = picker.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	mode := updated.(ExecutionModeModel)
+	updated, _ = mode.Update(tea.KeyPressMsg{Code: '2'})
+	catalog := updated.(ProviderModelSelectModel)
+	if catalog.width != 100 || catalog.height != 36 {
+		t.Fatalf("catalog inherited %dx%d, want 100x36", catalog.width, catalog.height)
+	}
+
+	catalogModels := make([]bridge.Model, 40)
+	for i := range catalogModels {
+		catalogModels[i].ID = fmt.Sprintf("model-%02d", i)
+	}
+	updated, _ = catalog.Update(modelsLoadedMsg{id: catalog.modelLoadID, models: catalogModels})
+	catalog = updated.(ProviderModelSelectModel)
+	if view := ansi.Strip(catalog.View().Content); !strings.Contains(view, "Showing 1–27 of 40 models") {
+		t.Fatalf("tall catalog did not show 27 rows:\n%s", view)
+	}
+	updated, _ = catalog.Update(tea.KeyPressMsg{Code: tea.KeyPgDown})
+	catalog = updated.(ProviderModelSelectModel)
+	requireKeycap(t, catalog, "7", "model-27")
+	updated, _ = catalog.Update(tea.KeyPressMsg{Code: '7', Text: "7"})
+	catalog = updated.(ProviderModelSelectModel)
+	if !catalog.selectedModels["model-27"] {
+		t.Fatal("number should mark the row shown in the focused group")
+	}
+	updated, _ = catalog.Update(tea.WindowSizeMsg{Width: 80, Height: 14})
+	catalog = updated.(ProviderModelSelectModel)
+	if start, end := catalog.modelWindow(); end-start != 5 || start > 27 || end <= 27 {
+		t.Fatalf("short catalog window [%d, %d) should show five rows and keep focus visible", start, end)
+	}
+	updated, _ = catalog.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
+	mode = updated.(ExecutionModeModel)
+	if mode.height != 14 || mode.selectedOption != 1 {
+		t.Fatal("back should retain the updated terminal size and execution mode")
+	}
+}
+
+func TestModelFilterAcceptsPasteAndPreservesItWhenCatalogArrives(t *testing.T) {
+	model := modelSelectionFixture()
+	model.loadingModels = true
+	updated, _ := model.Update(tea.PasteMsg{Content: "gpt-4"})
+	model = updated.(ProviderModelSelectModel)
+	updated, _ = model.Update(modelsLoadedMsg{id: model.modelLoadID - 1})
+	model = updated.(ProviderModelSelectModel)
+	if !model.loadingModels {
+		t.Fatal("an old catalog response should be ignored")
+	}
+	updated, _ = model.Update(modelsLoadedMsg{id: model.modelLoadID, models: model.models})
+	model = updated.(ProviderModelSelectModel)
+	if len(model.filteredModels) != 1 || model.filteredModels[0].ID != "openai/gpt-4" {
+		t.Fatalf("paste should filter the loaded catalog, got %v", model.filteredModels)
+	}
+	updated, _ = model.Update(tea.KeyPressMsg{Code: tea.KeyLeft})
+	model = updated.(ProviderModelSelectModel)
+	if model.step != 1 || model.modelInput.Position() != len("gpt-") {
+		t.Fatal("left arrow should move the cursor in the filter")
 	}
 }
 

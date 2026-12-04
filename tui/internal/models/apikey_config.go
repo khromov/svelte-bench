@@ -44,13 +44,14 @@ func NewAPIKeyConfigModel(state *SharedState) APIKeyConfigModel {
 		}
 	}
 
+	size := state.terminalSize()
 	return APIKeyConfigModel{
 		state:      state,
 		providers:  providers,
 		input:      components.NewMaskedInput("Enter API key", 50),
 		saveToFile: true,
-		width:      80,
-		height:     24,
+		width:      size.Width,
+		height:     size.Height,
 	}
 }
 
@@ -61,6 +62,7 @@ func (m APIKeyConfigModel) Init() tea.Cmd {
 func (m APIKeyConfigModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
+		m.state.windowSize = msg
 		m.width = msg.Width
 		m.height = msg.Height
 		return m, nil
@@ -96,7 +98,8 @@ func (m APIKeyConfigModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 		key := msg.String()
 		start, end := m.providerWindow()
-		if index, ok := listKeyIndex(key, start, end); ok {
+		first, last := listKeyWindow(start, end, m.selectedIndex)
+		if index, ok := listKeyIndex(key, first, last); ok {
 			m.selectedIndex = index
 			key = "enter"
 		}
@@ -117,6 +120,12 @@ func (m APIKeyConfigModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if m.selectedIndex < len(m.providers)-1 {
 				m.selectedIndex++
 			}
+
+		case "pgup":
+			m.selectedIndex = max(0, m.selectedIndex-max(1, end-start))
+
+		case "pgdown":
+			m.selectedIndex = min(len(m.providers)-1, m.selectedIndex+max(1, end-start))
 
 		case "enter":
 			// Edit selected provider's key
@@ -198,6 +207,7 @@ func (m APIKeyConfigModel) View() tea.View {
 	lines = append(lines, title, "")
 
 	startIdx, endIdx := m.providerWindow()
+	firstKey, _ := listKeyWindow(startIdx, endIdx, m.selectedIndex)
 
 	for i := startIdx; i < endIdx; i++ {
 		provider := m.providers[i]
@@ -219,22 +229,20 @@ func (m APIKeyConfigModel) View() tea.View {
 			}
 		}
 
-		lines = append(lines, listKeycap(i-startIdx)+line)
+		lines = append(lines, listKeycap(i-firstKey)+line)
 	}
 
-	if len(m.providers) > endIdx-startIdx {
-		lines = append(lines, styles.HelpStyle.Render(fmt.Sprintf("  (showing %d of %d providers)", endIdx-startIdx, len(m.providers))))
+	if endIdx > startIdx && len(m.providers) > endIdx-startIdx {
+		lines = append(lines, lipgloss.NewStyle().Foreground(styles.GrayDim).Render(fmt.Sprintf("Showing %d–%d of %d providers", startIdx+1, endIdx, len(m.providers))))
 	}
 
-	// Help
-	lines = append(lines, "")
+	help := "1–0 / Enter: Edit • ↑/↓, PgUp/PgDn: Move"
 	if m.state.Config.HasAnyAPIKeys() {
-		lines = append(lines, styles.HelpStyle.Render("1–0: Edit • Up/Down: Navigate • Enter: Edit • Tab: Continue • Left: Back • Double Esc: Quit • Ctrl+C: Quit"))
-	} else {
-		lines = append(lines, styles.HelpStyle.Render("1–0: Edit • Up/Down: Navigate • Enter: Edit • Left: Back • Double Esc: Quit • Ctrl+C: Quit"))
+		help += " • Tab: Continue"
 	}
+	lines = append(lines, lipgloss.NewStyle().Foreground(styles.GrayDim).Render(help))
 
-	content := lipgloss.NewStyle().Padding(0, 2).Render(
+	content := lipgloss.NewStyle().Padding(1, 2).MaxWidth(m.width).MaxHeight(m.height).Render(
 		lipgloss.JoinVertical(lipgloss.Left, lines...),
 	)
 
@@ -242,7 +250,7 @@ func (m APIKeyConfigModel) View() tea.View {
 }
 
 func (m APIKeyConfigModel) providerWindow() (start, end int) {
-	size := min(len(listKeys), max(0, m.height-8))
+	size := max(0, m.height-5)
 	return listWindow(m.selectedIndex-size/2, m.selectedIndex, len(m.providers), size)
 }
 

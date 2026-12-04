@@ -17,21 +17,19 @@ type WelcomeModel struct {
 
 // NewWelcomeModel creates a new welcome model
 func NewWelcomeModel(cfg *config.Config) WelcomeModel {
-	state := &SharedState{
-		Config: cfg,
-	}
-
-	if cfg == nil {
+	state := &SharedState{Config: cfg}
+	if state.Config == nil {
 		// Initialize empty config
 		state.Config = &config.Config{
 			APIKeys: make(map[string]string),
 		}
 	}
 
+	size := state.terminalSize()
 	return WelcomeModel{
 		state:  state,
-		width:  80,
-		height: 24,
+		width:  size.Width,
+		height: size.Height,
 	}
 }
 
@@ -42,6 +40,7 @@ func (m WelcomeModel) Init() tea.Cmd {
 func (m WelcomeModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
+		m.state.windowSize = msg
 		m.width = msg.Width
 		m.height = msg.Height
 		return m, nil

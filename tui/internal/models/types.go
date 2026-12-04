@@ -26,6 +26,8 @@ const (
 
 // SharedState holds state shared across screens
 type SharedState struct {
+	windowSize               tea.WindowSizeMsg
+	modelLoadID              uint64
 	Config                   *config.Config
 	ValidatedProviders       map[string]bool
 	ProviderValidationErrors map[string]string
@@ -38,6 +40,13 @@ type SharedState struct {
 	Results                  []TestResult
 	Completed                bool
 	Error                    string
+}
+
+func (s *SharedState) terminalSize() tea.WindowSizeMsg {
+	if s.windowSize.Width > 0 && s.windowSize.Height > 0 {
+		return s.windowSize
+	}
+	return tea.WindowSizeMsg{Width: 80, Height: 24}
 }
 
 // TestResult holds results for a single test

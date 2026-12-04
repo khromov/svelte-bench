@@ -27,11 +27,12 @@ type ExecutionModeModel struct {
 
 // NewExecutionModeModel creates a new execution mode model
 func NewExecutionModeModel(state *SharedState) ExecutionModeModel {
+	size := state.terminalSize()
 	return ExecutionModeModel{
 		state:          state,
 		selectedOption: 0, // Default to parallel
-		width:          80,
-		height:         24,
+		width:          size.Width,
+		height:         size.Height,
 	}
 }
 
@@ -42,6 +43,7 @@ func (m ExecutionModeModel) Init() tea.Cmd {
 func (m ExecutionModeModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
+		m.state.windowSize = msg
 		m.width = msg.Width
 		m.height = msg.Height
 		return m, nil
@@ -55,12 +57,8 @@ func (m ExecutionModeModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		switch key {
 		case "ctrl+c":
 			return m, tea.Quit
-		case "esc":
-			if DoubleEscapeRequestsExit() {
-				return m, tea.Quit
-			}
-		case "left":
-			model := NewProviderModelSelectFromExecution(m.state)
+		case "esc", "left":
+			model := NewProviderModelSelectModel(m.state)
 			return model, model.Init()
 
 		case "up":
@@ -95,7 +93,7 @@ func (m ExecutionModeModel) View() tea.View {
 	lines = append(lines, "")
 	help := lipgloss.NewStyle().
 		Foreground(styles.GrayDim).
-		Render("1–3: Select • Up/Down: Navigate • Enter: Select • Left: Back • Double Esc: Quit • Ctrl+C: Quit")
+		Render("1–3 / Enter: Select • ↑/↓: Move • Esc / ←: Back • Ctrl+C: Quit")
 	lines = append(lines, help)
 
 	content := lipgloss.NewStyle().

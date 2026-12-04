@@ -24,12 +24,13 @@ type APIKeyPromptModel struct {
 func NewAPIKeyPromptModel(state *SharedState, provider config.Provider) APIKeyPromptModel {
 	input := components.NewMaskedInput("Enter API key", 60)
 	input.Focus()
+	size := state.terminalSize()
 	return APIKeyPromptModel{
 		state:    state,
 		provider: provider,
 		input:    input,
-		width:    80,
-		height:   24,
+		width:    size.Width,
+		height:   size.Height,
 	}
 }
 
@@ -38,6 +39,7 @@ func (m APIKeyPromptModel) Init() tea.Cmd { return nil }
 func (m APIKeyPromptModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
+		m.state.windowSize = msg
 		m.width = msg.Width
 		m.height = msg.Height
 		return m, nil
@@ -50,10 +52,6 @@ func (m APIKeyPromptModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if DoubleEscapeRequestsExit() {
 				return m, tea.Quit
 			}
-			m.input.Blur()
-			model := NewProviderModelSelectModel(m.state)
-			return model, model.Init()
-		case "left":
 			m.input.Blur()
 			model := NewProviderModelSelectModel(m.state)
 			return model, model.Init()
@@ -103,7 +101,7 @@ func (m APIKeyPromptModel) View() tea.View {
 	if m.error != "" {
 		lines = append(lines, "", styles.CreateBoldGradient(m.error, styles.ErrorGradient))
 	}
-	lines = append(lines, "", styles.HelpStyle.Render("Enter: Save • Left: Back • Double Esc: Quit • Ctrl+C: Quit"))
+	lines = append(lines, "", styles.HelpStyle.Render("Enter: Save • Esc: Back • Ctrl+C: Quit"))
 
 	content := lipgloss.NewStyle().
 		Padding(2, 4).

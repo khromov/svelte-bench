@@ -75,14 +75,15 @@ func NewBenchmarkModel(state *SharedState) BenchmarkModel {
 		}
 	}
 
+	size := state.terminalSize()
 	return BenchmarkModel{
 		state:        state,
 		tests:        tests,
 		testOrder:    testNames,
 		totalSamples: len(testNames) * samplesPerTest,
 		running:      false,
-		width:        80,
-		height:       24,
+		width:        size.Width,
+		height:       size.Height,
 		eventChan:    make(chan bridge.BenchmarkEvent, 1024),
 		modelCount:   modelCount,
 		progress:     make(map[string]int),
@@ -114,6 +115,7 @@ func (m BenchmarkModel) waitForEvent() tea.Cmd {
 func (m BenchmarkModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
+		m.state.windowSize = msg
 		m.width = msg.Width
 		m.height = msg.Height
 		return m, nil

@@ -7,7 +7,6 @@ import (
 	"svelte-bench/tui/internal/config"
 	"svelte-bench/tui/internal/styles"
 	"sync"
-	"time"
 	"unicode"
 
 	"charm.land/bubbles/v2/textinput"
@@ -17,6 +16,7 @@ import (
 )
 
 type modelsLoadedMsg struct {
+	id     uint64
 	models []bridge.Model
 	err    error
 }
@@ -41,13 +41,12 @@ type ProviderModelSelectModel struct {
 	selectedModel     int
 	selectedModels    map[string]bool
 	loadingModels     bool
-	loadingStart      time.Time
+	modelLoadID       uint64
 	error             string
 	width             int
 	height            int
 	scrollOffset      int // For scrolling providers
 	modelScrollOffset int // For scrolling models
-	exitOnBack        bool
 	validating        bool
 	validated         map[string]bool
 	validationErrors  map[string]string
@@ -65,26 +64,33 @@ func NewProviderModelSelectModel(state *SharedState) ProviderModelSelectModel {
 
 	modelInput := textinput.New()
 	modelInput.Placeholder = "Search model IDs..."
-	modelInput.SetWidth(60)
+	size := state.terminalSize()
+	modelInput.SetWidth(min(60, max(1, size.Width-16)))
 	modelInputStyles := modelInput.Styles()
 	modelInputStyles.Focused.Prompt = lipgloss.NewStyle().Foreground(styles.OrangePrimary)
 	modelInputStyles.Focused.Text = lipgloss.NewStyle().Foreground(styles.OrangePrimary)
 	modelInputStyles.Blurred = modelInputStyles.Focused
 	modelInput.SetStyles(modelInputStyles)
 
+	selectedProvider := 0
+	for i, provider := range providers {
+		if provider.Key() == state.ProviderKey {
+			selectedProvider = i
+			break
+		}
+	}
 	return ProviderModelSelectModel{
 		state:            state,
 		providers:        providers,
-		selectedProvider: 0,
+		selectedProvider: selectedProvider,
 		step:             0,
 		modelInput:       modelInput,
 		selectedModels:   make(map[string]bool),
-		width:            80,
-		height:           24,
+		width:            size.Width,
+		height:           size.Height,
 		validated:        state.ValidatedProviders,
 		validationErrors: state.ProviderValidationErrors,
 		validating:       true,
-		exitOnBack:       true,
 	}
 }
 
@@ -92,28 +98,13 @@ func NewProviderModelSelectFromConfig(cfg *config.Config) ProviderModelSelectMod
 	return NewProviderModelSelectModel(&SharedState{Config: cfg})
 }
 
-func NewProviderModelSelectFromExecution(state *SharedState) ProviderModelSelectModel {
-	m := NewProviderModelSelectModel(state)
-	m.exitOnBack = false
-	for i, provider := range m.providers {
-		if provider.Key() == state.ProviderKey {
-			m.selectedProvider = i
-			break
-		}
-	}
-	return m
-}
-
 // NewModelSelectionModel creates the model-selection step for the chosen provider.
 func NewModelSelectionModel(state *SharedState) ProviderModelSelectModel {
-	m := NewProviderModelSelectFromExecution(state)
+	m := NewProviderModelSelectModel(state)
 	m.step = 1
-	for i, provider := range m.providers {
-		if provider.Key() == state.ProviderKey {
-			m.selectedProvider = i
-			break
-		}
-	}
+	m.loadingModels = true
+	state.modelLoadID++
+	m.modelLoadID = state.modelLoadID
 	m.modelInput.Focus()
 	return m
 }
@@ -128,20 +119,18 @@ func (m ProviderModelSelectModel) Init() tea.Cmd {
 func (m ProviderModelSelectModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
+		m.state.windowSize = msg
 		m.width = msg.Width
 		m.height = msg.Height
-		if m.width < 80 {
-			m.modelInput.SetWidth(max(12, m.width-20))
-		} else {
-			m.modelInput.SetWidth(60)
-		}
+		m.modelInput.SetWidth(min(60, max(1, m.width-16)))
 		return m, nil
 
 	case tea.KeyPressMsg:
 		key := msg.String()
 		if m.step == 0 {
 			start, end := m.providerWindow()
-			if index, ok := listKeyIndex(key, start, end); ok {
+			first, last := listKeyWindow(start, end, m.selectedProvider)
+			if index, ok := listKeyIndex(key, first, last); ok {
 				m.selectedProvider = index
 				key = "enter"
 			}
@@ -152,11 +141,6 @@ func (m ProviderModelSelectModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				if DoubleEscapeRequestsExit() {
 					return m, tea.Quit
 				}
-			case "left":
-				if m.exitOnBack {
-					return m, tea.Quit
-				}
-				return NewExecutionModeModel(m.state), nil
 			case "up":
 				if m.selectedProvider == 0 && len(m.providers) > 0 && len(m.providers) < wrapNavigationLimit {
 					m.selectedProvider = len(m.providers) - 1
@@ -169,6 +153,10 @@ func (m ProviderModelSelectModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				} else if m.selectedProvider < len(m.providers)-1 {
 					m.selectedProvider++
 				}
+			case "pgup":
+				m.selectedProvider = max(0, m.selectedProvider-max(1, end-start))
+			case "pgdown":
+				m.selectedProvider = max(0, min(len(m.providers)-1, m.selectedProvider+max(1, end-start)))
 			case "enter":
 				if len(m.providers) == 0 {
 					return m, nil
@@ -200,9 +188,10 @@ func (m ProviderModelSelectModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			m.scrollOffset, _ = m.providerWindow()
 		} else {
+			start, end := m.modelWindow()
 			if !m.typeDigits && !m.loadingModels && m.error == "" {
-				start, end := m.modelWindow()
-				if index, ok := listKeyIndex(key, start, end); ok {
+				first, last := listKeyWindow(start, end, m.selectedModel)
+				if index, ok := listKeyIndex(key, first, last); ok {
 					m.selectedModel = index
 					key = "space"
 				}
@@ -213,17 +202,17 @@ func (m ProviderModelSelectModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			case "tab":
 				m.typeDigits = !m.typeDigits
 			case "esc":
-				if DoubleEscapeRequestsExit() {
-					return m, tea.Quit
+				mode := NewExecutionModeModel(m.state)
+				if m.state.Madmax {
+					mode.selectedOption = 2
+				} else if !m.state.Parallel {
+					mode.selectedOption = 1
 				}
-			case "left":
-				// Go back to provider selection
-				m.step = 0
-				m.modelInput.Blur()
-				m.modelInput.SetValue("")
-				m.filteredModels = nil
-				m.modelScrollOffset = 0
-				return m, nil
+				return mode, nil
+			case "pgup":
+				m.selectedModel = max(0, m.selectedModel-max(1, end-start))
+			case "pgdown":
+				m.selectedModel = max(0, min(len(m.filteredModels)-1, m.selectedModel+max(1, end-start)))
 			case "space":
 				if len(m.filteredModels) > 0 && m.selectedModel < len(m.filteredModels) {
 					id := m.filteredModels[m.selectedModel].ID
@@ -234,6 +223,9 @@ func (m ProviderModelSelectModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					m.error = ""
 				}
 			case "enter":
+				if m.loadingModels {
+					return m, nil
+				}
 				selected := m.selectedModelIDs()
 				if len(selected) == 0 && len(m.filteredModels) > 0 && m.selectedModel < len(m.filteredModels) {
 					selected = []string{m.filteredModels[m.selectedModel].ID}
@@ -245,7 +237,6 @@ func (m ProviderModelSelectModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				}
 
 				if len(selected) == 0 {
-					m.error = "Select at least one model"
 					return m, nil
 				}
 				return m.startBenchmark(selected)
@@ -262,31 +253,26 @@ func (m ProviderModelSelectModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					m.selectedModel++
 				}
 			default:
-				// Update input and filter suggestions
-				var cmd tea.Cmd
-				m.modelInput, cmd = m.modelInput.Update(msg)
-
-				query := m.modelInput.Value()
-				if query == "" {
-					m.filteredModels = m.models
-				} else {
-					m.filteredModels = bridge.FuzzySearch(m.models, query)
-				}
-				m.selectedModel = 0
-				m.modelScrollOffset = 0
-
-				return m, cmd
+				return m.updateModelFilter(msg)
 			}
 			m.modelScrollOffset, _ = m.modelWindow()
 		}
 
+	case tea.PasteMsg:
+		if m.step == 1 {
+			return m.updateModelFilter(msg)
+		}
+
 	case modelsLoadedMsg:
+		if m.step != 1 || msg.id != m.modelLoadID {
+			return m, nil
+		}
 		m.loadingModels = false
 		if msg.err != nil {
 			m.error = msg.err.Error()
 		} else {
 			m.models = msg.models
-			m.filteredModels = msg.models
+			m.filterModels()
 			if m.selectedModels == nil {
 				m.selectedModels = make(map[string]bool)
 			}
@@ -308,20 +294,41 @@ func (m ProviderModelSelectModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
+func (m ProviderModelSelectModel) updateModelFilter(msg tea.Msg) (tea.Model, tea.Cmd) {
+	before := m.modelInput.Value()
+	var cmd tea.Cmd
+	m.modelInput, cmd = m.modelInput.Update(msg)
+	if m.modelInput.Value() != before {
+		m.filterModels()
+		m.selectedModel = 0
+		m.modelScrollOffset = 0
+	}
+	return m, cmd
+}
+
+func (m *ProviderModelSelectModel) filterModels() {
+	query := m.modelInput.Value()
+	m.filteredModels = m.models
+	if query != "" {
+		m.filteredModels = bridge.FuzzySearch(m.models, query)
+	}
+}
+
 func (m ProviderModelSelectModel) View() tea.View {
 	var lines []string
 
 	// Header
 	if m.step == 0 {
 		title := styles.CreateBoldGradient("SELECT PROVIDER", styles.PrimaryGradient)
-		lines = append(lines, styles.SectionLabelStyle.Render("01 / PROVIDER"), title, "")
+		lines = append(lines, title, "")
 	} else {
 		title := styles.CreateBoldGradient("SELECT MODELS", styles.PrimaryGradient)
-		lines = append(lines, styles.SectionLabelStyle.Render("03 / MODELS"), title, "")
+		lines = append(lines, title)
 	}
 
 	if m.step == 0 {
 		startIdx, endIdx := m.providerWindow()
+		firstKey, _ := listKeyWindow(startIdx, endIdx, m.selectedProvider)
 
 		for i := startIdx; i < endIdx; i++ {
 			provider := m.providers[i]
@@ -330,14 +337,14 @@ func (m ProviderModelSelectModel) View() tea.View {
 				status = " ✓"
 			} else if m.validationErrors[provider.Key()] != "" {
 				status = " !"
-			} else if provider.APIKey != "" && m.validating {
+			} else if provider.APIKey != "" && m.validating && config.SupportsAPIKeyValidation(provider.Key()) {
 				status = " …"
 			} else if provider.APIKey != "" {
 				// Some providers do not expose a lightweight validation endpoint.
 				// Still show that their key was loaded from configuration.
 				status = " •"
 			}
-			keycap := listKeycap(i - startIdx)
+			keycap := listKeycap(i - firstKey)
 			if i == m.selectedProvider {
 				lines = append(lines, keycap+lipgloss.NewStyle().
 					Foreground(styles.OrangePrimary).
@@ -349,25 +356,24 @@ func (m ProviderModelSelectModel) View() tea.View {
 		}
 
 		// Show scroll indicator
-		if len(m.providers) > endIdx-startIdx {
+		if endIdx > startIdx && len(m.providers) > endIdx-startIdx {
 			lines = append(lines, lipgloss.NewStyle().
 				Foreground(styles.GrayDim).
-				Render(fmt.Sprintf("(%d/%d)", m.selectedProvider+1, len(m.providers))))
+				Render(fmt.Sprintf("Showing %d–%d of %d providers", startIdx+1, endIdx, len(m.providers))))
 		}
 
 		lines = append(lines, lipgloss.NewStyle().
 			Foreground(styles.GrayDim).
-			Render("1–0 or Enter: Select • Up/Down or letter: Navigate   ✓ Valid   • Stored   ! Invalid"))
+			Render("1–0 / Enter: Select • ↑/↓, PgUp/PgDn, letter: Navigate"))
 		lines = append(lines, lipgloss.NewStyle().
 			Foreground(styles.GrayDim).
-			Render("Left: Back • Double Esc or Ctrl+C: Quit"))
+			Render("✓ Valid   • Stored   ! Invalid • Double Esc / Ctrl+C: Quit"))
 	} else {
 		// Searchable, multi-select model catalog.
 		providerName := m.providers[m.selectedProvider].Name
 		providerLine := lipgloss.NewStyle().Foreground(styles.GrayMedium).Render("PROVIDER  ") +
 			styles.CreateBoldGradient(providerName, styles.AccentGradient)
 		lines = append(lines, providerLine)
-		lines = append(lines, "")
 
 		// Input box
 		inputLabel := lipgloss.NewStyle().
@@ -375,7 +381,10 @@ func (m ProviderModelSelectModel) View() tea.View {
 			Render("FILTER  ")
 		lines = append(lines, inputLabel+m.modelInput.View())
 		selectedCount := len(m.selectedModels)
-		selectionStatus := "No models marked — Enter runs the focused model"
+		selectionStatus := "Choose a model to run"
+		if len(m.filteredModels) > 0 {
+			selectionStatus = "Enter runs the focused model"
+		}
 		if selectedCount == 1 {
 			selectionStatus = "1 model marked for this run"
 		} else if selectedCount > 1 {
@@ -385,17 +394,14 @@ func (m ProviderModelSelectModel) View() tea.View {
 
 		// Suggestions
 		if m.loadingModels {
-			spinner := styles.SpinnerFrames[int(time.Since(m.loadingStart).Milliseconds()/100)%len(styles.SpinnerFrames)]
-			lines = append(lines, styles.CreateGradient(spinner+" Loading models...", styles.ProgressGradient))
+			lines = append(lines, styles.CreateGradient("Loading model catalog…", styles.ProgressGradient))
 		} else if m.error != "" {
-			lines = append(lines, styles.CreateBoldGradient("Error: "+m.error, styles.ErrorGradient))
+			lines = append(lines, styles.CreateBoldGradient("Could not load model catalog: "+m.error, styles.ErrorGradient))
 		} else if len(m.filteredModels) > 0 {
-			suggestionsLabel := styles.CreateBoldGradient("MODEL CATALOG", styles.AccentGradient)
-			lines = append(lines, suggestionsLabel)
-
 			startIdx, endIdx := m.modelWindow()
+			firstKey, _ := listKeyWindow(startIdx, endIdx, m.selectedModel)
 			for i := startIdx; i < endIdx; i++ {
-				keycap := listKeycap(i - startIdx)
+				keycap := listKeycap(i - firstKey)
 				if m.typeDigits {
 					keycap = "    "
 				}
@@ -403,16 +409,19 @@ func (m ProviderModelSelectModel) View() tea.View {
 				lines = append(lines, keycap+m.renderModelRow(model, i == m.selectedModel))
 			}
 
-			if len(m.filteredModels) > endIdx-startIdx {
+			if endIdx > startIdx && len(m.filteredModels) > endIdx-startIdx {
 				lines = append(lines, lipgloss.NewStyle().
 					Foreground(styles.GrayDim).
-					Render(fmt.Sprintf("(%d/%d)", m.selectedModel+1, len(m.filteredModels))))
+					Render(fmt.Sprintf("Showing %d–%d of %d models", startIdx+1, endIdx, len(m.filteredModels))))
 			}
 		}
 
-		if !m.loadingModels && m.error == "" && len(m.filteredModels) == 0 && strings.TrimSpace(m.modelInput.Value()) != "" {
-			lines = append(lines, lipgloss.NewStyle().Foreground(styles.GrayMedium).
-				Render("No catalog match — Enter runs this custom model ID"))
+		if !m.loadingModels && len(m.filteredModels) == 0 {
+			hint := "No catalog matches. Type a model ID to run it."
+			if len(m.selectedModels) == 0 && strings.TrimSpace(m.modelInput.Value()) != "" {
+				hint = "No catalog match • Enter runs this custom model ID"
+			}
+			lines = append(lines, lipgloss.NewStyle().Foreground(styles.GrayMedium).Render(hint))
 		}
 
 		digitHelp := "1–0: Mark • Tab: Type digits"
@@ -420,13 +429,13 @@ func (m ProviderModelSelectModel) View() tea.View {
 			digitHelp = "Digits: Filter • Tab: Enable number shortcuts"
 		}
 		lines = append(lines, lipgloss.NewStyle().Foreground(styles.GrayDim).
-			Render(digitHelp+" • Type: Filter • ↑/↓: Focus • Space: Mark"))
+			Render(digitHelp+" • Space: Mark • ↑/↓, PgUp/PgDn: Move"))
 		lines = append(lines, lipgloss.NewStyle().Foreground(styles.GrayDim).
-			Render("Enter: Run marked/focused • ←: Back • Ctrl+C: Quit"))
+			Render("Enter: Run • Esc: Back • Ctrl+C: Quit"))
 	}
 
 	content := lipgloss.NewStyle().
-		Padding(2, 2).
+		Padding(1, 2).
 		MaxWidth(m.width).
 		MaxHeight(m.height).
 		Render(lipgloss.JoinVertical(lipgloss.Left, lines...))
@@ -435,11 +444,11 @@ func (m ProviderModelSelectModel) View() tea.View {
 }
 
 func (m ProviderModelSelectModel) providerWindow() (start, end int) {
-	return listWindow(m.scrollOffset, m.selectedProvider, len(m.providers), m.height-8)
+	return listWindow(m.scrollOffset, m.selectedProvider, len(m.providers), m.height-6)
 }
 
 func (m ProviderModelSelectModel) modelWindow() (start, end int) {
-	return listWindow(m.modelScrollOffset, m.selectedModel, len(m.filteredModels), m.height-14)
+	return listWindow(m.modelScrollOffset, m.selectedModel, len(m.filteredModels), m.height-9)
 }
 
 func (m ProviderModelSelectModel) selectedModelIDs() []string {
@@ -511,12 +520,9 @@ func (m ProviderModelSelectModel) renderModelRow(model bridge.Model, focused boo
 }
 
 func (m ProviderModelSelectModel) loadModels(provider config.Provider) tea.Cmd {
-	m.loadingModels = true
-	m.loadingStart = time.Now()
-
 	return func() tea.Msg {
 		models, err := bridge.FetchModels(provider.Key(), provider.APIKey)
-		return modelsLoadedMsg{models: models, err: err}
+		return modelsLoadedMsg{id: m.modelLoadID, models: models, err: err}
 	}
 }
 

@@ -22,7 +22,7 @@ func NewModelURLModel(state *SharedState, ids []string) ModelURLModel {
 	state.ModelURLs = make(map[string]string)
 	input := textinput.New()
 	input.Placeholder = "https://example.com/model (optional)"
-	input.SetWidth(60)
+	input.SetWidth(min(60, max(1, state.terminalSize().Width-8)))
 	input.Focus()
 	m := ModelURLModel{state: state, ids: ids, input: input}
 	m.prefill()
@@ -38,6 +38,11 @@ func (m *ModelURLModel) prefill() {
 }
 func (m ModelURLModel) Init() tea.Cmd { return textinput.Blink }
 func (m ModelURLModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if size, ok := msg.(tea.WindowSizeMsg); ok {
+		m.state.windowSize = size
+		m.input.SetWidth(min(60, max(1, size.Width-8)))
+		return m, nil
+	}
 	if key, ok := msg.(tea.KeyPressMsg); ok {
 		switch key.String() {
 		case "ctrl+c":
@@ -79,5 +84,6 @@ func (m ModelURLModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 func (m ModelURLModel) View() tea.View {
 	content := lipgloss.JoinVertical(lipgloss.Left, styles.SectionLabelStyle.Render("04 / MODEL PAGE"), styles.CreateBoldGradient("MODEL URL", styles.PrimaryGradient), "", fmt.Sprintf("Model %d of %d: %s", m.index+1, len(m.ids), m.ids[m.index]), "Add a link to the model page for the results (optional).", "", m.input.View(), m.err, "", "Enter: Continue • Esc: Back • Ctrl+C: Quit")
-	return newView(lipgloss.NewStyle().Padding(2, 2).Render(content))
+	size := m.state.terminalSize()
+	return newView(lipgloss.NewStyle().Padding(1, 2).MaxWidth(size.Width).MaxHeight(size.Height).Render(content))
 }

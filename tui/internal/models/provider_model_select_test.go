@@ -17,6 +17,7 @@ func modelSelectionFixture() ProviderModelSelectModel {
 		ProviderKey: "OPENROUTER_API_KEY",
 	}
 	model := NewModelSelectionModel(state)
+	model.loadingModels = false
 	model.models = []bridge.Model{
 		{ID: "openai/gpt-4"},
 		{ID: "anthropic/claude-sonnet-4"},
@@ -126,7 +127,7 @@ func TestModelRowOmitsUnknownDate(t *testing.T) {
 func TestProviderLetterNavigationCyclesAndScrolls(t *testing.T) {
 	model := NewProviderModelSelectModel(&SharedState{Config: &config.Config{APIKeys: map[string]string{}}})
 	model.providers = []config.Provider{{Name: "Alpha"}, {Name: "Beta"}, {Name: "Bravo"}, {Name: "Charlie"}, {Name: "Delta"}, {Name: "Echo"}, {Name: "Breeze"}}
-	model.height = 13
+	model.height = 11
 	for _, tc := range []struct {
 		key  rune
 		want int
