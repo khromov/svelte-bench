@@ -1,12 +1,21 @@
 package models
 
 import (
-	"fmt"
 	"svelte-bench/tui/internal/styles"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 )
+
+var executionOptions = [...]struct {
+	name        string
+	description string
+}{
+	{"Parallel", "Models and samples run concurrently"},
+	{"Sequential", "One model and sample at a time"},
+	{"MADMAX", "Every model, category, and sample concurrent"},
+}
 
 // ExecutionModeModel handles execution mode selection
 type ExecutionModeModel struct {
@@ -38,7 +47,12 @@ func (m ExecutionModeModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case tea.KeyPressMsg:
-		switch msg.String() {
+		key := msg.String()
+		if index, ok := listKeyIndex(key, 0, m.visibleOptions()); ok {
+			m.selectedOption = index
+			key = "enter"
+		}
+		switch key {
 		case "ctrl+c":
 			return m, tea.Quit
 		case "esc":
@@ -50,10 +64,10 @@ func (m ExecutionModeModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return model, model.Init()
 
 		case "up":
-			m.selectedOption = (m.selectedOption - 1 + 3) % 3
+			m.selectedOption = (m.selectedOption - 1 + len(executionOptions)) % len(executionOptions)
 
 		case "down":
-			m.selectedOption = (m.selectedOption + 1) % 3
+			m.selectedOption = (m.selectedOption + 1) % len(executionOptions)
 
 		case "enter":
 			m.state.Parallel = (m.selectedOption == 0)
@@ -72,15 +86,8 @@ func (m ExecutionModeModel) View() tea.View {
 	title := styles.CreateBoldGradient("EXECUTION MODE", styles.PrimaryGradient)
 	lines = append(lines, styles.SectionLabelStyle.Render("02 / EXECUTION"), title, "")
 
-	options := []struct {
-		name        string
-		description string
-	}{
-		{"Parallel", "Models and samples run concurrently"},
-		{"Sequential", "One model and sample at a time"},
-		{"MADMAX", "Every model, category, and sample concurrent"},
-	}
-	for i, option := range options {
+	visible := m.visibleOptions()
+	for i, option := range executionOptions[:visible] {
 		lines = append(lines, m.renderModeOption(i, option.name, option.description))
 	}
 
@@ -88,7 +95,7 @@ func (m ExecutionModeModel) View() tea.View {
 	lines = append(lines, "")
 	help := lipgloss.NewStyle().
 		Foreground(styles.GrayDim).
-		Render("Up/Down: Navigate • Enter: Select • Left: Back • Double Esc: Quit • Ctrl+C: Quit")
+		Render("1–3: Select • Up/Down: Navigate • Enter: Select • Left: Back • Double Esc: Quit • Ctrl+C: Quit")
 	lines = append(lines, help)
 
 	content := lipgloss.NewStyle().
@@ -98,6 +105,10 @@ func (m ExecutionModeModel) View() tea.View {
 		Render(lipgloss.JoinVertical(lipgloss.Left, lines...))
 
 	return newView(content)
+}
+
+func (m ExecutionModeModel) visibleOptions() int {
+	return min(len(executionOptions), max(0, m.height-5))
 }
 
 func (m ExecutionModeModel) renderModeOption(index int, name, description string) string {
@@ -116,7 +127,7 @@ func (m ExecutionModeModel) renderModeOption(index int, name, description string
 		style = styles.SelectedRowStyle.Width(width)
 	}
 
-	nameColumn := lipgloss.NewStyle().Width(14).Bold(true).Render(fmt.Sprintf("%d  %s", index+1, name))
-	detail := lipgloss.NewStyle().Foreground(styles.GrayMedium).Render(description)
-	return style.Render(prefix + nameColumn + detail)
+	nameColumn := lipgloss.NewStyle().Width(11).Bold(true).Render(name)
+	detail := lipgloss.NewStyle().Foreground(styles.GrayMedium).Render(ansi.Truncate(description, width-17, "…"))
+	return style.Render(prefix + listKeycap(index) + nameColumn + detail)
 }

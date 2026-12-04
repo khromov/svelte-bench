@@ -13,6 +13,7 @@ import (
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 )
 
 type modelsLoadedMsg struct {
@@ -34,6 +35,7 @@ type ProviderModelSelectModel struct {
 	selectedProvider  int
 	step              int // 0 = select provider, 1 = select one or more models
 	modelInput        textinput.Model
+	typeDigits        bool
 	models            []bridge.Model
 	filteredModels    []bridge.Model
 	selectedModel     int
@@ -136,9 +138,14 @@ func (m ProviderModelSelectModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case tea.KeyPressMsg:
-		// Step 0: Select provider
+		key := msg.String()
 		if m.step == 0 {
-			switch msg.String() {
+			start, end := m.providerWindow()
+			if index, ok := listKeyIndex(key, start, end); ok {
+				m.selectedProvider = index
+				key = "enter"
+			}
+			switch key {
 			case "ctrl+c":
 				return m, tea.Quit
 			case "esc":
@@ -153,33 +160,14 @@ func (m ProviderModelSelectModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			case "up":
 				if m.selectedProvider == 0 && len(m.providers) > 0 && len(m.providers) < wrapNavigationLimit {
 					m.selectedProvider = len(m.providers) - 1
-					maxVisible := max(5, m.height-8)
-					m.scrollOffset = max(0, len(m.providers)-maxVisible)
 				} else if m.selectedProvider > 0 {
 					m.selectedProvider--
-					// Adjust scroll
-					maxVisible := m.height - 8
-					if maxVisible < 5 {
-						maxVisible = 5
-					}
-					if m.selectedProvider < m.scrollOffset {
-						m.scrollOffset = m.selectedProvider
-					}
 				}
 			case "down":
 				if m.selectedProvider == len(m.providers)-1 && len(m.providers) < wrapNavigationLimit {
 					m.selectedProvider = 0
-					m.scrollOffset = 0
 				} else if m.selectedProvider < len(m.providers)-1 {
 					m.selectedProvider++
-					// Adjust scroll
-					maxVisible := m.height - 8
-					if maxVisible < 5 {
-						maxVisible = 5
-					}
-					if m.selectedProvider >= m.scrollOffset+maxVisible {
-						m.scrollOffset = m.selectedProvider - maxVisible + 1
-					}
 				}
 			case "enter":
 				if len(m.providers) == 0 {
@@ -205,21 +193,25 @@ func (m ProviderModelSelectModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 						name := []rune(m.providers[index].Name)
 						if len(name) > 0 && unicode.ToLower(name[0]) == unicode.ToLower(key[0]) {
 							m.selectedProvider = index
-							maxVisible := max(5, m.height-8)
-							if index < m.scrollOffset {
-								m.scrollOffset = index
-							}
-							if index >= m.scrollOffset+maxVisible {
-								m.scrollOffset = index - maxVisible + 1
-							}
 							break
 						}
 					}
 				}
 			}
+			m.scrollOffset, _ = m.providerWindow()
 		} else {
-			// Step 1: Type model name with autocomplete
-			switch msg.String() {
+			if !m.typeDigits && !m.loadingModels && m.error == "" {
+				start, end := m.modelWindow()
+				if index, ok := listKeyIndex(key, start, end); ok {
+					m.selectedModel = index
+					key = "space"
+				}
+			}
+			switch key {
+			case "ctrl+c":
+				return m, tea.Quit
+			case "tab":
+				m.typeDigits = !m.typeDigits
 			case "esc":
 				if DoubleEscapeRequestsExit() {
 					return m, tea.Quit
@@ -260,33 +252,14 @@ func (m ProviderModelSelectModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			case "up":
 				if m.selectedModel == 0 && len(m.filteredModels) > 0 && len(m.filteredModels) < wrapNavigationLimit {
 					m.selectedModel = len(m.filteredModels) - 1
-					maxVisible := max(3, m.height-12)
-					m.modelScrollOffset = max(0, len(m.filteredModels)-maxVisible)
 				} else if m.selectedModel > 0 {
 					m.selectedModel--
-					// Adjust scroll
-					maxVisible := m.height - 12
-					if maxVisible < 3 {
-						maxVisible = 3
-					}
-					if m.selectedModel < m.modelScrollOffset {
-						m.modelScrollOffset = m.selectedModel
-					}
 				}
 			case "down":
 				if len(m.filteredModels) > 0 && m.selectedModel == len(m.filteredModels)-1 && len(m.filteredModels) < wrapNavigationLimit {
 					m.selectedModel = 0
-					m.modelScrollOffset = 0
-				} else if len(m.filteredModels) > 0 && m.selectedModel < len(m.filteredModels)-1 {
+				} else if m.selectedModel < len(m.filteredModels)-1 {
 					m.selectedModel++
-					// Adjust scroll
-					maxVisible := m.height - 12
-					if maxVisible < 3 {
-						maxVisible = 3
-					}
-					if m.selectedModel >= m.modelScrollOffset+maxVisible {
-						m.modelScrollOffset = m.selectedModel - maxVisible + 1
-					}
 				}
 			default:
 				// Update input and filter suggestions
@@ -304,6 +277,7 @@ func (m ProviderModelSelectModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 				return m, cmd
 			}
+			m.modelScrollOffset, _ = m.modelWindow()
 		}
 
 	case modelsLoadedMsg:
@@ -317,6 +291,7 @@ func (m ProviderModelSelectModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.selectedModels = make(map[string]bool)
 			}
 			m.selectedModel = 0
+			m.modelScrollOffset = 0
 			m.error = ""
 		}
 		return m, nil
@@ -346,18 +321,7 @@ func (m ProviderModelSelectModel) View() tea.View {
 	}
 
 	if m.step == 0 {
-		// Provider list with scrolling
-		maxVisible := m.height - 8
-		if maxVisible < 5 {
-			maxVisible = 5
-		}
-
-		// Calculate scrollable window
-		startIdx := m.scrollOffset
-		endIdx := startIdx + maxVisible
-		if endIdx > len(m.providers) {
-			endIdx = len(m.providers)
-		}
+		startIdx, endIdx := m.providerWindow()
 
 		for i := startIdx; i < endIdx; i++ {
 			provider := m.providers[i]
@@ -373,28 +337,30 @@ func (m ProviderModelSelectModel) View() tea.View {
 				// Still show that their key was loaded from configuration.
 				status = " •"
 			}
+			keycap := listKeycap(i - startIdx)
 			if i == m.selectedProvider {
-				lines = append(lines, lipgloss.NewStyle().
+				lines = append(lines, keycap+lipgloss.NewStyle().
 					Foreground(styles.OrangePrimary).
 					Bold(true).
 					Render("> "+provider.Name+status))
 			} else {
-				lines = append(lines, "  "+provider.Name+status)
+				lines = append(lines, keycap+"  "+provider.Name+status)
 			}
 		}
 
 		// Show scroll indicator
-		if len(m.providers) > maxVisible {
-			lines = append(lines, "")
+		if len(m.providers) > endIdx-startIdx {
 			lines = append(lines, lipgloss.NewStyle().
 				Foreground(styles.GrayDim).
 				Render(fmt.Sprintf("(%d/%d)", m.selectedProvider+1, len(m.providers))))
 		}
 
-		lines = append(lines, "")
 		lines = append(lines, lipgloss.NewStyle().
 			Foreground(styles.GrayDim).
-			Render("Up/Down or letter: Navigate • Enter: Select • ✓ Valid • Stored • ! Invalid • Left: Back • Double Esc: Quit • Ctrl+C: Quit"))
+			Render("1–0 or Enter: Select • Up/Down or letter: Navigate   ✓ Valid   • Stored   ! Invalid"))
+		lines = append(lines, lipgloss.NewStyle().
+			Foreground(styles.GrayDim).
+			Render("Left: Back • Double Esc or Ctrl+C: Quit"))
 	} else {
 		// Searchable, multi-select model catalog.
 		providerName := m.providers[m.selectedProvider].Name
@@ -427,31 +393,17 @@ func (m ProviderModelSelectModel) View() tea.View {
 			suggestionsLabel := styles.CreateBoldGradient("MODEL CATALOG", styles.AccentGradient)
 			lines = append(lines, suggestionsLabel)
 
-			maxSuggestions := m.height - 12
-			if maxSuggestions < 3 {
-				maxSuggestions = 3
-			}
-
-			// Calculate scrollable window
-			startIdx := m.modelScrollOffset
-			endIdx := startIdx + maxSuggestions
-			if endIdx > len(m.filteredModels) {
-				endIdx = len(m.filteredModels)
-			}
-
+			startIdx, endIdx := m.modelWindow()
 			for i := startIdx; i < endIdx; i++ {
+				keycap := listKeycap(i - startIdx)
+				if m.typeDigits {
+					keycap = "    "
+				}
 				model := m.filteredModels[i]
-				lines = append(lines, m.renderModelRow(model, i == m.selectedModel))
+				lines = append(lines, keycap+m.renderModelRow(model, i == m.selectedModel))
 			}
 
-			if len(m.filteredModels) > endIdx {
-				lines = append(lines, lipgloss.NewStyle().
-					Foreground(styles.GrayDim).
-					Render(fmt.Sprintf("... %d more", len(m.filteredModels)-endIdx)))
-			}
-
-			if len(m.filteredModels) > maxSuggestions {
-				lines = append(lines, "")
+			if len(m.filteredModels) > endIdx-startIdx {
 				lines = append(lines, lipgloss.NewStyle().
 					Foreground(styles.GrayDim).
 					Render(fmt.Sprintf("(%d/%d)", m.selectedModel+1, len(m.filteredModels))))
@@ -463,10 +415,14 @@ func (m ProviderModelSelectModel) View() tea.View {
 				Render("No catalog match — Enter runs this custom model ID"))
 		}
 
-		lines = append(lines, "")
-		lines = append(lines, lipgloss.NewStyle().
-			Foreground(styles.GrayDim).
-			Render("Type: Filter • ↑/↓: Focus • Space: Mark • Enter: Run marked/focused • ←: Back • Ctrl+C: Quit"))
+		digitHelp := "1–0: Mark • Tab: Type digits"
+		if m.typeDigits {
+			digitHelp = "Digits: Filter • Tab: Enable number shortcuts"
+		}
+		lines = append(lines, lipgloss.NewStyle().Foreground(styles.GrayDim).
+			Render(digitHelp+" • Type: Filter • ↑/↓: Focus • Space: Mark"))
+		lines = append(lines, lipgloss.NewStyle().Foreground(styles.GrayDim).
+			Render("Enter: Run marked/focused • ←: Back • Ctrl+C: Quit"))
 	}
 
 	content := lipgloss.NewStyle().
@@ -476,6 +432,14 @@ func (m ProviderModelSelectModel) View() tea.View {
 		Render(lipgloss.JoinVertical(lipgloss.Left, lines...))
 
 	return newView(content)
+}
+
+func (m ProviderModelSelectModel) providerWindow() (start, end int) {
+	return listWindow(m.scrollOffset, m.selectedProvider, len(m.providers), m.height-8)
+}
+
+func (m ProviderModelSelectModel) modelWindow() (start, end int) {
+	return listWindow(m.modelScrollOffset, m.selectedModel, len(m.filteredModels), m.height-14)
 }
 
 func (m ProviderModelSelectModel) selectedModelIDs() []string {
@@ -503,7 +467,7 @@ func (m ProviderModelSelectModel) startBenchmark(modelIDs []string) (tea.Model, 
 }
 
 func (m ProviderModelSelectModel) renderModelRow(model bridge.Model, focused bool) string {
-	rowWidth := m.width - 8
+	rowWidth := m.width - 12
 	if rowWidth < 36 {
 		rowWidth = 36
 	}
@@ -529,8 +493,7 @@ func (m ProviderModelSelectModel) renderModelRow(model bridge.Model, focused boo
 	if labelWidth < 8 {
 		labelWidth = 8
 	}
-	label := truncateText(model.ID, labelWidth)
-	label = lipgloss.NewStyle().Width(labelWidth).Render(label)
+	label := lipgloss.NewStyle().Width(labelWidth).Render(ansi.Truncate(model.ID, labelWidth, "…"))
 
 	prefix := "  "
 	foreground := styles.GrayLight
@@ -545,17 +508,6 @@ func (m ProviderModelSelectModel) renderModelRow(model bridge.Model, focused boo
 		content += " " + lipgloss.NewStyle().Foreground(styles.GrayDim).Render(date)
 	}
 	return rowStyle.Render(content)
-}
-
-func truncateText(value string, width int) string {
-	runes := []rune(value)
-	if len(runes) <= width {
-		return value
-	}
-	if width <= 1 {
-		return string(runes[:width])
-	}
-	return string(runes[:width-1]) + "…"
 }
 
 func (m ProviderModelSelectModel) loadModels(provider config.Provider) tea.Cmd {

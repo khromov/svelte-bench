@@ -9,6 +9,8 @@ import (
 	"charm.land/lipgloss/v2"
 )
 
+var resultsOptions = [...]string{"View benchmarks", "Run another benchmark", "Exit"}
+
 // ResultsModel handles results display
 type ResultsModel struct {
 	state          *SharedState
@@ -48,7 +50,12 @@ func (m ResultsModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.openingResults {
 			return m, nil
 		}
-		switch msg.String() {
+		key := msg.String()
+		if index, ok := listKeyIndex(key, 0, m.visibleOptions()); ok {
+			m.selectedOption = index
+			key = "enter"
+		}
+		switch key {
 		case "ctrl+c", "q":
 			return m, tea.Quit
 		case "esc":
@@ -65,7 +72,7 @@ func (m ResultsModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 
 		case "down":
-			if m.selectedOption < 2 {
+			if m.selectedOption < len(resultsOptions)-1 {
 				m.selectedOption++
 			}
 
@@ -136,18 +143,31 @@ func (m ResultsModel) View() tea.View {
 		Bold(true).
 		Render(fmt.Sprintf("Average pass@1: %.0f%% (%d/%d tests passed)", avgPass*100, totalPassed, totalTests))
 
-	lines = append(lines, summary, stats, "", "")
+	lines = append(lines, summary, stats, "")
+
+	for i, label := range resultsOptions[:m.visibleOptions()] {
+		option := "  " + label
+		if m.selectedOption == i {
+			option = styles.CreateBoldGradient("> "+label, styles.PrimaryGradient)
+		}
+		lines = append(lines, listKeycap(i)+option)
+	}
+	if m.openingResults {
+		lines = append(lines, styles.CreateBoldGradient("Opening all results...", styles.ProgressGradient))
+	} else if m.openError != "" {
+		lines = append(lines, styles.CreateBoldGradient("Could not open results: "+m.openError, styles.ErrorGradient))
+	}
+	lines = append(lines, lipgloss.NewStyle().Foreground(styles.GrayDim).
+		Render("1–3: Select • Up/Down: Navigate • Enter: Select • Left: Back • Double Esc: Quit • Q/Ctrl+C: Quit"), "")
 
 	// Results table
 	resultsHeader := styles.CreateBoldGradient("Results:", styles.AccentGradient)
 	lines = append(lines, resultsHeader)
 
-	maxResults := m.height - 14
-	if maxResults < 3 {
-		maxResults = 3
-	}
-	if maxResults > len(m.state.Results) {
-		maxResults = len(m.state.Results)
+	// Count the lines above the table, the top padding, and the overflow indicator.
+	maxResults := min(totalTests, max(0, m.height-len(lines)-2))
+	if maxResults < totalTests {
+		maxResults = max(0, maxResults-1)
 	}
 
 	for i := 0; i < maxResults; i++ {
@@ -170,10 +190,8 @@ func (m ResultsModel) View() tea.View {
 			Render(icon)
 
 		// Test name
-		nameStyle := lipgloss.NewStyle().
-			Width(15).
-			Foreground(styles.GrayMedium)
-		name := nameStyle.Render(result.TestName)
+		name := lipgloss.NewStyle().Foreground(styles.GrayMedium).
+			Render(fmt.Sprintf("%-15s", result.TestName))
 
 		// Pass@1
 		passColor := styles.OrangeSuccess
@@ -197,35 +215,6 @@ func (m ResultsModel) View() tea.View {
 			Render(fmt.Sprintf("  ... and %d more", remaining)))
 	}
 
-	lines = append(lines, "", "")
-
-	// Options
-	opt1 := "  View benchmarks"
-	opt2 := "  Run another benchmark"
-	opt3 := "  Exit"
-
-	if m.selectedOption == 0 {
-		opt1 = styles.CreateBoldGradient("> View benchmarks", styles.PrimaryGradient)
-	} else if m.selectedOption == 1 {
-		opt2 = styles.CreateBoldGradient("> Run another benchmark", styles.PrimaryGradient)
-	} else if m.selectedOption == 2 {
-		opt3 = styles.CreateBoldGradient("> Exit", styles.PrimaryGradient)
-	}
-
-	lines = append(lines, opt1, opt2, opt3)
-	if m.openingResults {
-		lines = append(lines, "", styles.CreateBoldGradient("Opening all results...", styles.ProgressGradient))
-	} else if m.openError != "" {
-		lines = append(lines, "", styles.CreateBoldGradient("Could not open results: "+m.openError, styles.ErrorGradient))
-	}
-
-	// Help
-	lines = append(lines, "")
-	help := lipgloss.NewStyle().
-		Foreground(styles.GrayDim).
-		Render("Up/Down: Navigate • Enter: Select • Left: Back • Double Esc: Quit • Q/Ctrl+C: Quit")
-	lines = append(lines, help)
-
 	content := lipgloss.NewStyle().
 		Padding(2, 2).
 		MaxWidth(m.width).
@@ -233,6 +222,10 @@ func (m ResultsModel) View() tea.View {
 		Render(lipgloss.JoinVertical(lipgloss.Left, lines...))
 
 	return newView(content)
+}
+
+func (m ResultsModel) visibleOptions() int {
+	return min(len(resultsOptions), max(0, m.height-7))
 }
 
 func (m ResultsModel) openResults() tea.Cmd {

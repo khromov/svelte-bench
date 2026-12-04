@@ -94,7 +94,13 @@ func (m APIKeyConfigModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		}
 
-		switch msg.String() {
+		key := msg.String()
+		start, end := m.providerWindow()
+		if index, ok := listKeyIndex(key, start, end); ok {
+			m.selectedIndex = index
+			key = "enter"
+		}
+		switch key {
 		case "ctrl+c":
 			return m, tea.Quit
 		case "esc":
@@ -191,24 +197,7 @@ func (m APIKeyConfigModel) View() tea.View {
 	var lines []string
 	lines = append(lines, title, "")
 
-	// Show all providers
-	maxVisible := m.height - 8
-	if maxVisible < 5 {
-		maxVisible = 5
-	}
-
-	startIdx := m.selectedIndex - maxVisible/2
-	if startIdx < 0 {
-		startIdx = 0
-	}
-	endIdx := startIdx + maxVisible
-	if endIdx > len(m.providers) {
-		endIdx = len(m.providers)
-		startIdx = endIdx - maxVisible
-		if startIdx < 0 {
-			startIdx = 0
-		}
-	}
+	startIdx, endIdx := m.providerWindow()
 
 	for i := startIdx; i < endIdx; i++ {
 		provider := m.providers[i]
@@ -230,19 +219,19 @@ func (m APIKeyConfigModel) View() tea.View {
 			}
 		}
 
-		lines = append(lines, line)
+		lines = append(lines, listKeycap(i-startIdx)+line)
 	}
 
-	if len(m.providers) > maxVisible {
+	if len(m.providers) > endIdx-startIdx {
 		lines = append(lines, styles.HelpStyle.Render(fmt.Sprintf("  (showing %d of %d providers)", endIdx-startIdx, len(m.providers))))
 	}
 
 	// Help
 	lines = append(lines, "")
 	if m.state.Config.HasAnyAPIKeys() {
-		lines = append(lines, styles.HelpStyle.Render("Up/Down: Navigate • Enter: Edit • Tab: Continue • Left: Back • Double Esc: Quit • Ctrl+C: Quit"))
+		lines = append(lines, styles.HelpStyle.Render("1–0: Edit • Up/Down: Navigate • Enter: Edit • Tab: Continue • Left: Back • Double Esc: Quit • Ctrl+C: Quit"))
 	} else {
-		lines = append(lines, styles.HelpStyle.Render("Up/Down: Navigate • Enter: Edit • Left: Back • Double Esc: Quit • Ctrl+C: Quit"))
+		lines = append(lines, styles.HelpStyle.Render("1–0: Edit • Up/Down: Navigate • Enter: Edit • Left: Back • Double Esc: Quit • Ctrl+C: Quit"))
 	}
 
 	content := lipgloss.NewStyle().Padding(0, 2).Render(
@@ -250,6 +239,11 @@ func (m APIKeyConfigModel) View() tea.View {
 	)
 
 	return newView(content)
+}
+
+func (m APIKeyConfigModel) providerWindow() (start, end int) {
+	size := min(len(listKeys), max(0, m.height-8))
+	return listWindow(m.selectedIndex-size/2, m.selectedIndex, len(m.providers), size)
 }
 
 func (m APIKeyConfigModel) validateKey(provider config.Provider, key string) tea.Cmd {
