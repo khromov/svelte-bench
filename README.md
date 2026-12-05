@@ -30,8 +30,8 @@ SvelteBench supports multiple LLM providers:
 
 ## Setup
 
-Requirements: Node.js 24 (see `.nvmrc`) and pnpm. Nothing else is needed to run the benchmark;
-Go is only required for the optional [TUI](#tui-execution-optional).
+Requirements: Node.js 24 (see `.nvmrc`) and pnpm. Nothing else is needed, including for the
+optional [TUI](#tui-execution-optional).
 
 ```bash
 nvm use
@@ -236,7 +236,8 @@ pnpm build
 ### TUI Execution (optional)
 
 The TUI is an optional interactive front end for the same benchmark - you never have to use it. It
-is written in Go, so it additionally requires [Go](https://go.dev/dl/) 1.25 or newer:
+is written in TypeScript with [tui](https://github.com/vercel-labs/tui) and runs with the
+project's own dependencies:
 
 ```bash
 pnpm tui
@@ -244,15 +245,16 @@ pnpm tui
 
 The TUI guides you through:
 
-1. Selecting a provider (including Ollama, which lists the models installed on `OLLAMA_HOST`)
-2. Entering an API key if that provider needs one and has no saved key (stored in `.env`)
-3. Choosing parallel or sequential execution
-4. Selecting a model
-5. Running the benchmark with live progress
-6. Reviewing the results
+1. Selecting a provider. Saved keys are checked as the list opens, so you can see which work
+   (Ollama lists the models installed on `OLLAMA_HOST`)
+2. Entering an API key if that provider has none or its saved key was rejected (stored in `.env`)
+3. Choosing parallel, sequential or MADMAX execution
+4. Searching the provider's catalog and marking one or more models
+5. Running the benchmark with live progress, a rate and an ETA
+6. Reviewing the scores and opening the report
 
-Use `←` to go back between setup and selection screens. Double-press `Esc`
-within one second to exit, or use `Ctrl+C`.
+Number keys pick list rows, `Esc` goes back a step, and `Esc` twice or `Ctrl+C` quits. See
+[tui/README.md](tui/README.md) for every key and how it works.
 
 ### Running with Context
 

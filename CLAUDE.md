@@ -29,7 +29,7 @@ SvelteBench supports two execution modes:
 # Run the full benchmark (sequential execution)
 pnpm start
 
-# Launch the optional interactive TUI (requires Go)
+# Launch the optional interactive TUI (TypeScript, vercel-labs/tui)
 pnpm tui
 
 # Run the env/CLI-compatible benchmark directly
