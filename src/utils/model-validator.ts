@@ -1,4 +1,5 @@
 import { getLLMProvider } from "../llms";
+import { createOllamaClient } from "../llms/ollama";
 import { reportProviderError } from "./tui-events";
 
 /**
@@ -11,6 +12,13 @@ export async function validateModel(provider: string, model: string): Promise<bo
   const simplePrompt = "Return the word 'test'";
 
   try {
+    // Local Ollama models need no key check, and thinking models can deliberate over the
+    // validation prompt until the context limit (over an hour), so only check the model exists.
+    if (provider.toLowerCase() === "ollama") {
+      await createOllamaClient().show({ model });
+      return true;
+    }
+
     // Get the provider instance with the specified model
     const llmProvider = await getLLMProvider(provider, model);
 
