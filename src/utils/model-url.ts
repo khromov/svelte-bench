@@ -6,6 +6,8 @@ const localModelPages: Record<string, string> = {
   "gpt-oss": "https://ollama.com/library/gpt-oss",
   "llama3.1": "https://ollama.com/library/llama3.1",
   "muse-glimmer": "https://ollama.com/library/muse-glimmer",
+  // Local copy of hf.co/bartowski/Muse-Glimmer-1.5-30B-GGUF; the library muse-glimmer tags are 1.0
+  "muse-glimmer-1.5": "https://huggingface.co/bartowski/Muse-Glimmer-1.5-30B-GGUF",
   "nemotron-3.5-lightning": "https://ollama.com/library/nemotron-3.5-lightning",
   "laguna-xs-2.1": "https://ollama.com/library/laguna-xs-2.1",
   "north-mini-code-1.0": "https://ollama.com/library/north-mini-code-1.0",
