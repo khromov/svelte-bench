@@ -18,7 +18,7 @@ export class AnthropicProvider implements LLMProvider {
     }
     this.client = new Anthropic({ apiKey });
     // Default to claude-3-5-sonnet if no model specified
-    this.modelId = modelId || "claude-3-5-sonnet-20241022";
+    this.modelId = modelId?.replace(/^(?:claude-)?sonnet-5[.-]6$/i, "claude-sonnet-5-6") || "claude-3-5-sonnet-20241022";
   }
 
   /**
@@ -34,10 +34,14 @@ export class AnthropicProvider implements LLMProvider {
     contextContent?: string
   ): Promise<string> {
     try {
+      // Claude 5 rejects sampling overrides, including during validation.
+      const supportsTemperature = !/^claude-(?:opus|sonnet|haiku|fable)-5(?:[.-]|$)/.test(
+        this.modelId
+      );
       log(
         `🤖 Generating code with Anthropic using model: ${
           this.modelId
-        } (temp: ${temperature ?? "default"})...`
+        } (temp: ${supportsTemperature ? temperature ?? "default" : "omitted"})...`
       );
 
       const systemPrompt = contextContent
@@ -64,16 +68,15 @@ export class AnthropicProvider implements LLMProvider {
         ],
       };
 
-      // Anthropic rejects temperature for Claude Opus/Sonnet/Haiku 5 models.
-      if (temperature !== undefined && !/^claude-(?:opus|sonnet|haiku)-5(?:-|$)/.test(this.modelId)) {
+      if (supportsTemperature && temperature !== undefined) {
         requestOptions.temperature = temperature;
       }
 
       const completion = await this.client.messages.create(requestOptions);
 
-      return completion.content[0]?.type === "text"
-        ? completion.content[0].text
-        : "";
+      return completion.content
+        .map((block) => (block.type === "text" ? block.text : ""))
+        .join("");
     } catch (error) {
       console.error("Error generating code with Anthropic:", error);
       throw new Error(
